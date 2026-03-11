@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+
+<meta charset="UTF-8">
+<title>Painel de Controle de Pátio</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+body{
+font-family:Arial;
+background:#e9eef3;
+margin:0;
+padding:20px;
+}
+
+.container{
+max-width:1300px;
+margin:auto;
+background:white;
+padding:25px;
+border-radius:10px;
+box-shadow:0 5px 20px rgba(0,0,0,0.1);
+}
+
+h1{
+text-align:center;
+color:#ff6a00;
+}
+
+input{
+padding:10px;
+margin:5px;
+border-radius:5px;
+border:1px solid #ccc;
+}
+
+button{
+padding:8px 14px;
+border:none;
+border-radius:6px;
+background:#ff6a00;
+color:white;
+font-weight:bold;
+cursor:pointer;
+}
+
+button:hover{
+background:#e85d00;
+}
+
+table{
+width:100%;
+margin-top:20px;
+border-collapse:collapse;
+}
+
+th{
+background:#ff6a00;
+color:white;
+padding:10px;
+}
+
+td{
+border:1px solid #ddd;
+padding:8px;
+text-align:center;
+}
+
+.aguardando{
+background:#ffe5e5;
+color:#b30000;
+font-weight:bold;
+}
+
+.finalizado{
+background:#e5ffe5;
+color:#006600;
+font-weight:bold;
+}
+
+.critico{
+background:#ff0000;
+color:white;
+font-weight:bold;
+}
+
+.painel{
+display:flex;
+gap:15px;
+margin-bottom:20px;
+}
+
+.card{
+flex:1;
+background:#fff4e6;
+padding:20px;
+border-radius:10px;
+text-align:center;
+font-size:22px;
+font-weight:bold;
+color:#ff6a00;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>Painel de Controle de Pátio</h1>
+
+<div class="painel">
+
+<div class="card">
+Aguardando<br>
+<span id="aguardando">0</span>
+</div>
+
+<div class="card">
+Finalizados<br>
+<span id="finalizados">0</span>
+</div>
+
+<div class="card">
+Tempo Médio<br>
+<span id="media">0</span> min
+</div>
+
+<div class="card">
+Tempo Máximo<br>
+<span id="maximo">0</span> min
+</div>
+
+</div>
+
+<input id="chassi" placeholder="Chassi">
+<input id="frota" placeholder="Frota">
+<input id="carga" placeholder="Carga">
+
+<button onclick="registrar()">Registrar Veículo</button>
+
+<table>
+
+<thead>
+
+<tr>
+<th>Chassi</th>
+<th>Frota</th>
+<th>Carga</th>
+<th>Chegada</th>
+<th>Finalização</th>
+<th>Tempo</th>
+<th>Ações</th>
+</tr>
+
+</thead>
+
+<tbody id="tabela"></tbody>
+
+</table>
+
+<br>
+
+<button onclick="exportar()">Exportar Excel</button>
+
+<button onclick="limparTudo()" style="background:#cc0000">
+Limpar Registros
+</button>
+
+<h3>Indicador de Tempo Médio</h3>
+
+<canvas id="grafico"></canvas>
+
+</div>
+
+<script>
+
+let registros = JSON.parse(localStorage.getItem("patioDados")) || []
+let grafico
+
+function salvar(){
+localStorage.setItem("patioDados",JSON.stringify(registros))
+}
+
+function registrar(){
+
+let chassi=document.getElementById("chassi").value
+let frota=document.getElementById("frota").value
+let carga=document.getElementById("carga").value
+
+if(!chassi || !frota){
+alert("Preencha chassi e frota")
+return
+}
+
+registros.push({
+chassi,
+frota,
+carga,
+inicio:new Date(),
+fim:null
+})
+
+document.getElementById("chassi").value=""
+document.getElementById("frota").value=""
+document.getElementById("carga").value=""
+
+salvar()
+atualizar()
+
+}
+
+function finalizar(i){
+
+registros[i].fim=new Date()
+
+salvar()
+atualizar()
+
+}
+
+function reiniciar(i){
+
+registros[i].inicio=new Date()
+registros[i].fim=null
+
+salvar()
+atualizar()
+
+}
+
+function apagar(i){
+
+if(confirm("Apagar registro?")){
+registros.splice(i,1)
+salvar()
+atualizar()
+}
+
+}
+
+function limparTudo(){
+
+if(confirm("Apagar todos registros?")){
+registros=[]
+salvar()
+atualizar()
+}
+
+}
+
+function atualizar(){
+
+let tabela=document.getElementById("tabela")
+tabela.innerHTML=""
+
+let aguardando=0
+let finalizados=0
+let tempos=[]
+
+registros.forEach((r,i)=>{
+
+let tempoMin
+
+if(r.fim){
+
+tempoMin=((new Date(r.fim)-new Date(r.inicio))/60000)
+
+finalizados++
+
+}else{
+
+tempoMin=((new Date()-new Date(r.inicio))/60000)
+
+aguardando++
+
+}
+
+let classe="aguardando"
+
+if(r.fim) classe="finalizado"
+
+if(tempoMin>30 && !r.fim) classe="critico"
+
+if(r.fim) tempos.push(tempoMin)
+
+tabela.innerHTML+=`
+
+<tr class="${classe}">
+
+<td>${r.chassi}</td>
+<td>${r.frota}</td>
+<td>${r.carga}</td>
+
+<td>${new Date(r.inicio).toLocaleTimeString()}</td>
+
+<td>${r.fim ? new Date(r.fim).toLocaleTimeString() : "-"}</td>
+
+<td>${tempoMin.toFixed(1)} min</td>
+
+<td>
+
+${!r.fim ?
+
+`<button onclick="finalizar(${i})">Finalizar</button>`
+
+:
+
+`<button onclick="reiniciar(${i})">Reiniciar</button>`
+}
+
+<button onclick="apagar(${i})">Apagar</button>
+
+</td>
+
+</tr>
+
+`
+
+})
+
+document.getElementById("aguardando").innerText=aguardando
+document.getElementById("finalizados").innerText=finalizados
+
+let media=0
+let max=0
+
+if(tempos.length){
+
+media=tempos.reduce((a,b)=>a+b,0)/tempos.length
+max=Math.max(...tempos)
+
+}
+
+document.getElementById("media").innerText=media.toFixed(1)
+document.getElementById("maximo").innerText=max.toFixed(1)
+
+gerarGrafico(media)
+
+}
+
+function gerarGrafico(media){
+
+if(!grafico){
+
+grafico=new Chart(document.getElementById("grafico"),{
+
+type:"bar",
+
+data:{
+labels:["Tempo Médio"],
+datasets:[{
+label:"Minutos",
+data:[media]
+}]
+}
+
+})
+
+}else{
+
+grafico.data.datasets[0].data=[media]
+grafico.update()
+
+}
+
+}
+
+function exportar(){
+
+let csv="Chassi,Frota,Carga,Inicio,Fim\n"
+
+registros.forEach(r=>{
+
+csv+=`${r.chassi},${r.frota},${r.carga},${new Date(r.inicio).toLocaleTimeString()},${r.fim?new Date(r.fim).toLocaleTimeString():""}\n`
+
+})
+
+let blob=new Blob([csv])
+
+let a=document.createElement("a")
+
+a.href=URL.createObjectURL(blob)
+
+a.download="controle_patio.csv"
+
+a.click()
+
+}
+
+setInterval(atualizar,1000)
+
+atualizar()
+
+</script>
+
+</body>
+</html>
